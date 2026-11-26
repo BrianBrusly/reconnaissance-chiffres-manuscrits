@@ -1,0 +1,7 @@
+# Dépendances de l'API servie dans le conteneur.
+# tensorflow-cpu : la même bibliothèque sans les pilotes de carte graphique,
+# inutiles pour servir un petit réseau dense (image bien plus légère).
+tensorflow-cpu==2.20.0
+numpy==2.3.5
+flask==3.1.3
+gunicorn==23.0.0

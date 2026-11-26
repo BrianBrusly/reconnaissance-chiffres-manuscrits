@@ -1,0 +1,5 @@
+# Entraînement, suivi des expériences et essais (hors conteneur).
+-r requirements.txt
+mlflow>=3,<4
+matplotlib
+pytest
