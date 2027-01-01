@@ -30,6 +30,7 @@ Plus instructif, la référence surapprend à partir de l'époque 13, où sa per
 | `app.py` | API Flask : `POST /predict`, `GET /health` |
 | `tests/` | Prédictions sur de vraies images et refus des entrées mal formées |
 | `Dockerfile` | Image de l'API, servie par gunicorn sous un compte sans privilège |
+| `aws/` | Le même modèle dans une fonction AWS Lambda, avec une page où dessiner un chiffre |
 
 ## Utilisation
 
@@ -42,4 +43,19 @@ python experiences.py
 mlflow ui --backend-store-uri sqlite:///mlflow.db
 
 docker build -t chiffres . && docker run -p 5000:5000 chiffres
+```
+
+## Version sans serveur
+
+`aws/` sert le modèle sans TensorFlow ni NumPy : les 407 050 poids sont exportés dans un fichier binaire de 1,6 Mo et le calcul est écrit en Python pur.
+Sur les 10 000 images de test, la précision reste de 97,76 %, et les tests vérifient que les probabilités sont celles de Keras.
+La page recadre et centre le dessin comme le fait MNIST avant de l'envoyer.
+
+La fonction ne peut qu'écrire son propre journal. Deux exécutions simultanées au plus bornent la dépense si l'adresse publique est sollicitée en boucle.
+
+```bash
+python aws/exporter.py                              # après un nouvel entraînement
+terraform -chdir=aws init
+terraform -chdir=aws apply -var compte=NUMERO_DU_COMPTE
+terraform -chdir=aws destroy -var compte=NUMERO_DU_COMPTE
 ```

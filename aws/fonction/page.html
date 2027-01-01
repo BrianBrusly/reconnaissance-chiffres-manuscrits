@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reconnaissance de chiffres manuscrits</title>
+<style>
+  :root { color-scheme: light dark; --fond: #fbfbfa; --texte: #1d1f21; --discret: #5d6166; --trait: #c9ccd0; --accent: #1f5f8b; }
+  @media (prefers-color-scheme: dark) { :root { --fond: #17191b; --texte: #e8e9ea; --discret: #a3a8ad; --trait: #44494e; --accent: #7db8de; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--fond); color: var(--texte); font: 16px/1.5 system-ui, sans-serif; }
+  main { max-width: 760px; margin: 0 auto; padding: 32px 20px; }
+  h1 { font-size: 1.6rem; line-height: 1.25; margin: 0 0 4px; }
+  p { margin: 0 0 20px; color: var(--discret); }
+  .zone { display: flex; flex-wrap: wrap; gap: 32px; }
+  canvas { width: 280px; height: 280px; max-width: 100%; background: #000; border: 1px solid var(--trait); touch-action: none; cursor: crosshair; display: block; }
+  button { margin-top: 12px; min-height: 44px; padding: 0 20px; font: inherit; color: var(--texte); background: none; border: 1px solid var(--trait); border-radius: 4px; cursor: pointer; }
+  button:hover { border-color: var(--accent); }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .resultat { flex: 1 1 260px; }
+  #reponse { font-size: 1.15rem; min-height: 1.8em; margin: 0 0 12px; color: var(--texte); }
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  th, td { padding: 2px 0; font-weight: normal; text-align: left; }
+  th { width: 24px; }
+  td:last-child { width: 64px; text-align: right; color: var(--discret); }
+  .barre { height: 12px; width: 0; background: var(--trait); }
+  tr.choisi th { font-weight: 700; }
+  tr.choisi .barre { background: var(--accent); }
+  footer { margin-top: 32px; padding-top: 16px; border-top: 1px solid var(--trait); font-size: .9rem; color: var(--discret); }
+  a { color: var(--accent); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Reconnaissance de chiffres manuscrits</h1>
+  <p>Dessinez un chiffre de 0 à 9, à la souris ou au doigt.</p>
+  <div class="zone">
+    <div>
+      <canvas id="dessin" width="280" height="280" role="img" aria-label="Zone de dessin"></canvas>
+      <button id="effacer" type="button">Effacer</button>
+    </div>
+    <div class="resultat">
+      <p id="reponse" role="status">En attente d'un dessin.</p>
+      <table aria-label="Probabilité de chaque chiffre"><tbody id="lignes"></tbody></table>
+    </div>
+  </div>
+  <footer>
+    Réseau de neurones dense entraîné sur MNIST, 97,76 % de précision sur les 10 000 images de test.
+    Il s'exécute dans une fonction AWS Lambda ; le dessin n'est pas conservé.
+    <a href="https://github.com/BrianBrusly/reconnaissance-chiffres-manuscrits">Code source</a>
+  </footer>
+</main>
+<script>
+const dessin = document.getElementById("dessin");
+const trace = dessin.getContext("2d", { willReadFrequently: true });
+const reponse = document.getElementById("reponse");
+const lignes = [...Array(10).keys()].map((chiffre) => {
+  const ligne = document.getElementById("lignes").insertRow();
+  const titre = document.createElement("th");
+  titre.scope = "row";
+  titre.textContent = chiffre;
+  const barre = document.createElement("div");
+  barre.className = "barre";
+  ligne.append(titre);
+  ligne.insertCell().append(barre);
+  return { ligne, barre, valeur: ligne.insertCell() };
+});
+let position = null, demande = 0;
+
+function vider() {
+  demande++;
+  trace.fillStyle = "#000";
+  trace.fillRect(0, 0, 280, 280);
+  reponse.textContent = "En attente d'un dessin.";
+  for (const { ligne, barre, valeur } of lignes) {
+    ligne.className = "";
+    barre.style.width = "0";
+    valeur.textContent = "";
+  }
+}
+
+function point(evenement) {
+  const cadre = dessin.getBoundingClientRect();
+  return [(evenement.clientX - cadre.left) * 280 / cadre.width, (evenement.clientY - cadre.top) * 280 / cadre.height];
+}
+
+function tracer(evenement) {
+  const suivante = point(evenement);
+  trace.strokeStyle = "#fff";
+  trace.lineWidth = 22;
+  trace.lineCap = trace.lineJoin = "round";
+  trace.beginPath();
+  trace.moveTo(...position);
+  trace.lineTo(...suivante);
+  trace.stroke();
+  position = suivante;
+}
+
+// Même préparation que MNIST : chiffre réduit à 20 x 20, puis centré sur son centre de masse dans 28 x 28.
+function preparer() {
+  const source = trace.getImageData(0, 0, 280, 280).data;
+  let gauche = 280, droite = -1, haut = 280, bas = -1;
+  for (let y = 0; y < 280; y++) for (let x = 0; x < 280; x++) {
+    if (source[4 * (280 * y + x)] > 20) {
+      gauche = Math.min(gauche, x); droite = Math.max(droite, x);
+      haut = Math.min(haut, y); bas = Math.max(bas, y);
+    }
+  }
+  if (droite < 0) return null;
+  const largeur = droite - gauche + 1, hauteur = bas - haut + 1, echelle = 20 / Math.max(largeur, hauteur);
+  const petite = document.createElement("canvas");
+  petite.width = petite.height = 28;
+  const reduction = petite.getContext("2d", { willReadFrequently: true });
+  reduction.imageSmoothingQuality = "high";
+  const poser = (x, y) => {
+    reduction.fillStyle = "#000";
+    reduction.fillRect(0, 0, 28, 28);
+    reduction.drawImage(dessin, gauche, haut, largeur, hauteur, x, y, largeur * echelle, hauteur * echelle);
+    const pixels = reduction.getImageData(0, 0, 28, 28).data;
+    return Array.from({ length: 784 }, (_, i) => pixels[4 * i]);
+  };
+  const x0 = (28 - largeur * echelle) / 2, y0 = (28 - hauteur * echelle) / 2;
+  const image = poser(x0, y0);
+  let masse = 0, mx = 0, my = 0;
+  image.forEach((v, i) => { masse += v; mx += v * (i % 28 + .5); my += v * (Math.floor(i / 28) + .5); });
+  return masse ? poser(x0 + Math.round(14 - mx / masse), y0 + Math.round(14 - my / masse)) : null;
+}
+
+async function lire() {
+  const image = preparer();
+  if (!image) return;
+  const numero = ++demande;
+  reponse.textContent = "Lecture…";
+  try {
+    const retour = await fetch("predict", {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ image }),
+    });
+    if (!retour.ok) throw new Error(retour.status);
+    const { prediction, probabilities } = await retour.json();
+    if (numero !== demande) return;
+    const pourcent = (p) => (100 * p).toLocaleString("fr-FR", { maximumFractionDigits: 1 }) + " %";
+    reponse.textContent = `Chiffre lu : ${prediction}, sûr à ${pourcent(probabilities[prediction])}`;
+    probabilities.forEach((p, chiffre) => {
+      const { ligne, barre, valeur } = lignes[chiffre];
+      ligne.className = chiffre === prediction ? "choisi" : "";
+      barre.style.width = `${100 * p}%`;
+      valeur.textContent = pourcent(p);
+    });
+  } catch {
+    if (numero === demande) reponse.textContent = "Le service ne répond pas. Réessayez dans un instant.";
+  }
+}
+
+dessin.addEventListener("pointerdown", (e) => { dessin.setPointerCapture(e.pointerId); position = point(e); tracer(e); });
+dessin.addEventListener("pointermove", (e) => { if (position) tracer(e); });
+for (const fin of ["pointerup", "pointercancel"]) dessin.addEventListener(fin, () => { if (position) { position = null; lire(); } });
+document.getElementById("effacer").addEventListener("click", vider);
+vider();
+</script>
+</body>
+</html>
