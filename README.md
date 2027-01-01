@@ -3,6 +3,8 @@
 Un réseau de neurones dense apprend à lire les chiffres de MNIST, puis répond par une API web en conteneur.
 Travail individuel du cours d'apprentissage profond, 5e année de génie informatique, ENSPY, 2026.
 
+**[Essayer en ligne](https://emvirahyujnxxwjp23ljzmsv4a0tnrqn.lambda-url.us-east-2.on.aws/)** : dessiner un chiffre, le réseau le lit.
+
 ## Expériences
 
 Six variantes partent du même découpage (54 000 images d'entraînement, 6 000 de validation, 10 000 de test) et de la même graine aléatoire. Un seul réglage change à chaque fois.

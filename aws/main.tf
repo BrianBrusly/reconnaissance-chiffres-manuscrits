@@ -87,6 +87,13 @@ resource "aws_lambda_function" "fonction" {
   # Plafond de la dépense en cas d'abus de l'adresse publique.
   reserved_concurrent_executions = 2
 
+  # Seules les erreurs sont écrites : un journal par requête coûterait plus que le calcul.
+  logging_config {
+    log_format            = "JSON"
+    application_log_level = "ERROR"
+    system_log_level      = "WARN"
+  }
+
   depends_on = [aws_iam_role_policy.journal, aws_cloudwatch_log_group.fonction]
 }
 
